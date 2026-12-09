@@ -48,6 +48,7 @@ fun ExhaleDefaultLyrics(
     val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
     val isPlaying by playerConnection.isPlaying.collectAsState()
     val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
+    val currentSong by playerConnection.currentSong.collectAsState(initial = null)
     val trackKey = mediaMetadata?.id ?: return
     val lyrics = currentLyrics?.lyrics
 
@@ -55,7 +56,7 @@ fun ExhaleDefaultLyrics(
         if (lyrics == null || lyrics == LYRICS_NOT_FOUND) emptyList() else toFlowLines(lyrics)
     }
     // Songs in a script the reader asked to romanize read in Latin letters, the original under them.
-    val (shownLines, subLines) = rememberRomanizedLines(lines)
+    val (shownLines, subLines) = rememberRomanizedLines(lines, songEnabled = currentSong?.romanizeLyrics ?: true)
     // The panel's clock reads the offset as the reader's correction, the opposite way round.
     LaunchedEffect(offsetMs) { PlayerSettings.lyricsOffsetMs.value = -offsetMs.toInt() }
 

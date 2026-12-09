@@ -13,6 +13,7 @@ import com.ozyern.exhale.constants.LyricsRomanizeAsMainKey
 import com.ozyern.exhale.constants.LyricsRomanizeBelarusianKey
 import com.ozyern.exhale.constants.LyricsRomanizeBulgarianKey
 import com.ozyern.exhale.constants.LyricsRomanizeChineseKey
+import com.ozyern.exhale.constants.LyricsRomanizeEnabledKey
 import com.ozyern.exhale.constants.LyricsRomanizeHindiKey
 import com.ozyern.exhale.constants.LyricsRomanizeJapaneseKey
 import com.ozyern.exhale.constants.LyricsRomanizeKoreanKey
@@ -88,11 +89,18 @@ internal suspend fun romanizeLine(text: String, choice: RomanizationChoice): Str
  * original leads. Lines in no romanized script are unchanged. Null subLines when nothing was romanized.
  */
 @Composable
-internal fun rememberRomanizedLines(lines: List<LyricLine>): Pair<List<LyricLine>, List<LyricLine>?> {
+internal fun rememberRomanizedLines(
+    lines: List<LyricLine>,
+    /** This song's own "Romanize" switch from the lyrics menu. */
+    songEnabled: Boolean = true,
+): Pair<List<LyricLine>, List<LyricLine>?> {
+    val masterEnabled by rememberPreference(LyricsRomanizeEnabledKey, true)
     val choice = rememberRomanizationChoice()
     val asMain by rememberPreference(LyricsRomanizeAsMainKey, true)
-    val romanized by produceState<List<String?>?>(null, lines, choice) {
+    val enabled = masterEnabled && songEnabled
+    val romanized by produceState<List<String?>?>(null, lines, choice, enabled) {
         value = null
+        if (!enabled) return@produceState
         value = try {
             lines.map { romanizeLine(it.text, choice) }.takeIf { list -> list.any { it != null } }
         } catch (error: CancellationException) {

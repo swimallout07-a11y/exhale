@@ -41,6 +41,15 @@ object LockScreenLyrics {
     /** Off unless switched on in Settings; mirrored here so the receiver need not read DataStore. */
     @Volatile var enabled: Boolean = false
 
+    /** Always-on display style; see [LockScreenLyricsActivity]. Mirrored from Settings like [enabled]. */
+    @Volatile var aod: Boolean = false
+
+    /**
+     * Set when the always-on screen is dismissed by touch, so the display going off after its
+     * normal timeout does not bring it straight back. Cleared by unlocking or by playback stopping.
+     */
+    @Volatile var aodDismissed: Boolean = false
+
     fun publishLines(lines: List<LyricsEntry>) {
         _lines.value = lines
     }
@@ -83,8 +92,11 @@ object LockScreenLyrics {
         return receiver
     }
 
-    private fun shouldShow(c: Context, player: Player): Boolean =
-        enabled && !inCar(c) && player.isPlaying && _lines.value.isNotEmpty() && (canShow(c) || canUseFullScreen(c))
+    private fun shouldShow(c: Context, player: Player): Boolean {
+        if (!player.isPlaying) aodDismissed = false
+        if (aod && aodDismissed) return false
+        return enabled && !inCar(c) && player.isPlaying && _lines.value.isNotEmpty() && (canShow(c) || canUseFullScreen(c))
+    }
 
     /** Android Auto's controllers on the session right now; see [MediaLibrarySessionCallback]. */
     val carControllers: MutableSet<Any> = java.util.concurrent.ConcurrentHashMap.newKeySet()

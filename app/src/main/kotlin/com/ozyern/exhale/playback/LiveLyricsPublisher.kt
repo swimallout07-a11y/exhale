@@ -15,6 +15,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import com.ozyern.exhale.constants.EnableLockScreenLyricsKey
+import com.ozyern.exhale.constants.LockScreenLyricsAodKey
 import com.ozyern.exhale.constants.LockScreenLyricsOverlayKey
 import com.ozyern.exhale.constants.LyricsOnMediaCardKey
 import com.ozyern.exhale.db.entities.LyricsEntity
@@ -83,6 +84,9 @@ class LiveLyricsPublisher(
             LockScreenLyrics.enabled = overlay
             if (!card) publishCardLine(null)
         }.launchIn(scope)
+
+        preferences.map { it[LockScreenLyricsAodKey] ?: false }.distinctUntilChanged()
+            .onEach { LockScreenLyrics.aod = it }.launchIn(scope)
 
         current.flatMapLatest { metadata ->
             if (metadata == null) flowOf(null to null)

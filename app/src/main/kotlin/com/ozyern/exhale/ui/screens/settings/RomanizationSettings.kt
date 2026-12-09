@@ -64,6 +64,7 @@ fun RomanizationSettings(
 ) {
     val context = LocalContext.current
 
+    val (romanizeEnabled, onRomanizeEnabledChange) = rememberPreference(com.ozyern.exhale.constants.LyricsRomanizeEnabledKey, defaultValue = true)
     val (lyricsRomanizeAsMain, onLyricsRomanizeAsMainChange) = rememberPreference(LyricsRomanizeAsMainKey, defaultValue = true)
     val (lyricsRomanizeJapanese, onLyricsRomanizeJapaneseChange) = rememberPreference(LyricsRomanizeJapaneseKey, defaultValue = true)
     val (lyricsRomanizeKorean, onLyricsRomanizeKoreanChange) = rememberPreference(LyricsRomanizeKoreanKey, defaultValue = true)
@@ -89,6 +90,13 @@ fun RomanizationSettings(
         IosSettingsGroup(
             title = "Romanization",
             items = listOf(
+                IosSettingsItem(
+                    icon = painterResource(R.drawable.lyrics),
+                    title = { Text("Show romanized lyrics") },
+                    description = { Text("Off keeps every song in its own script, for all songs") },
+                    trailingContent = { Switch(checked = romanizeEnabled, onCheckedChange = onRomanizeEnabledChange) },
+                    onClick = { onRomanizeEnabledChange(!romanizeEnabled) }
+                ),
                 IosSettingsItem(
                     icon = painterResource(R.drawable.lyrics),
                     title = { Text(stringResource(R.string.lyrics_romanize_as_main)) },

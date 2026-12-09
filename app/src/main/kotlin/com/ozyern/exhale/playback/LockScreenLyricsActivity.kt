@@ -14,6 +14,8 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -46,7 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -91,6 +94,8 @@ class LockScreenLyricsActivity : ComponentActivity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
         }
         enableEdgeToEdge()
+        val aod = LockScreenLyrics.aod
+        if (aod) enterAodWindow()
         LockScreenLyrics.showing = true
         // Up: the notification that may have opened it has done its job.
         runCatching {
@@ -100,7 +105,10 @@ class LockScreenLyricsActivity : ComponentActivity() {
         // Unlocked some other way (fingerprint, face): nothing more to show.
         unlockReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (intent.action == Intent.ACTION_USER_PRESENT) finish()
+                if (intent.action == Intent.ACTION_USER_PRESENT) {
+                    LockScreenLyrics.aodDismissed = false
+                    finish()
+                }
             }
         }
         androidx.core.content.ContextCompat.registerReceiver(
@@ -115,7 +123,34 @@ class LockScreenLyricsActivity : ComponentActivity() {
             finish()
             return
         }
-        setContent { LockLyricsScreen(player, onUnlock = ::unlock) }
+        setContent {
+            if (aod) AodLyricsScreen(player, onDismiss = ::dismissAod)
+            else LockLyricsScreen(player, onUnlock = ::unlock)
+        }
+    }
+
+    /**
+     * The always-on style: the display is woken dimmed and held on for as long as music plays.
+     * A touch (or playback stopping) hands the screen back to the system's own timeout.
+     */
+    private fun enterAodWindow() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.attributes = window.attributes.apply { screenBrightness = AOD_BRIGHTNESS }
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    private fun dismissAod() {
+        LockScreenLyrics.aodDismissed = true
+        finish()
     }
 
     private fun unlock() {
@@ -143,12 +178,12 @@ class LockScreenLyricsActivity : ComponentActivity() {
 private fun LockLyricsScreen(player: Player, onUnlock: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val lines by LockScreenLyrics.lines.collectAsState()
-    var position by remember { mutableLongStateOf(player.currentPosition) }
+    var index by remember { mutableIntStateOf(-1) }
     var playing by remember { mutableStateOf(player.isPlaying) }
     var title by remember { mutableStateOf("") }
     var artist by remember { mutableStateOf("") }
     var artwork by remember { mutableStateOf<String?>(null) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var clock by remember { mutableStateOf(clockText(System.currentTimeMillis())) }
 
     LaunchedEffect(player) {
         while (isActive) {
@@ -157,18 +192,17 @@ private fun LockLyricsScreen(player: Player, onUnlock: () -> Unit) {
             // dark, for as long as the music played.
             val power = context.getSystemService(android.os.PowerManager::class.java)
             while (power != null && !power.isInteractive) delay(500)
-            position = player.currentPosition
+            index = currentIndex(LockScreenLyrics.lines.value, player.currentPosition)
             playing = player.isPlaying
             val meta = player.currentMediaItem?.mediaMetadata
             title = meta?.title?.toString().orEmpty()
             artist = meta?.artist?.toString().orEmpty()
             artwork = meta?.artworkUri?.toString()
-            now = System.currentTimeMillis()
-            delay(80)
+            clock = clockText(System.currentTimeMillis())
+            delay(150)
         }
     }
 
-    val index = currentIndex(lines, position)
     var dragged by remember { mutableStateOf(0f) }
 
     Box(
@@ -213,13 +247,13 @@ private fun LockLyricsScreen(player: Player, onUnlock: () -> Unit) {
         ) {
             Spacer(Modifier.height(36.dp))
             Text(
-                text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)),
+                text = clock.time,
                 color = Color.White,
                 fontSize = 72.sp,
                 fontWeight = FontWeight.Light,
             )
             Text(
-                text = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(now)),
+                text = clock.date,
                 color = Color.White.copy(alpha = 0.8f),
                 fontSize = 16.sp,
             )
@@ -310,6 +344,140 @@ private fun Transport(icon: Int, size: Int, onClick: () -> Unit) {
     ) {
         Icon(painterResource(icon), null, tint = Color.White, modifier = Modifier.size((size * 0.44f).dp))
     }
+}
+
+/** Lowest brightness that still reads on an AMOLED panel; the window override, not the system setting. */
+private const val AOD_BRIGHTNESS = 0.01f
+
+/** Longest the always-on screen stays up with playback paused before it lets the display sleep. */
+private const val AOD_PAUSE_GRACE_MS = 20_000L
+
+/** How often the content moves, and by how much, so no pixel stays lit for long. */
+private const val AOD_SHIFT_PERIOD_MS = 60_000L
+private val AodShiftSteps = listOf(0 to 0, 14 to -10, -12 to 14, 10 to 18, -14 to -12)
+
+/**
+ * Pure black, nothing but the time, the line being sung and the next one. The text is kept
+ * dim and the whole block drifts a few dp every minute against burn-in.
+ */
+@Composable
+private fun AodLyricsScreen(player: Player, onDismiss: () -> Unit) {
+    val lines by LockScreenLyrics.lines.collectAsState()
+    var index by remember { mutableIntStateOf(-1) }
+    var title by remember { mutableStateOf("") }
+    var artist by remember { mutableStateOf("") }
+    var clock by remember { mutableStateOf(clockText(System.currentTimeMillis())) }
+    var shift by remember { mutableStateOf(0) }
+
+    LaunchedEffect(player) {
+        var pausedSince = 0L
+        while (isActive) {
+            index = currentIndex(LockScreenLyrics.lines.value, player.currentPosition)
+            val meta = player.currentMediaItem?.mediaMetadata
+            title = meta?.title?.toString().orEmpty()
+            artist = meta?.artist?.toString().orEmpty()
+            val now = System.currentTimeMillis()
+            clock = clockText(now)
+            if (player.isPlaying) {
+                pausedSince = 0L
+            } else {
+                if (pausedSince == 0L) pausedSince = now
+                if (now - pausedSince > AOD_PAUSE_GRACE_MS) onDismiss()
+            }
+            delay(250)
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(AOD_SHIFT_PERIOD_MS)
+            shift = (shift + 1) % AodShiftSteps.size
+        }
+    }
+
+    val (dx, dy) = AodShiftSteps[shift]
+    val dim = 0.72f
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 32.dp)
+                .offset(x = dx.dp, y = dy.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.height(96.dp))
+            Text(
+                text = clock.time,
+                color = Color.White.copy(alpha = dim),
+                fontSize = 64.sp,
+                fontWeight = FontWeight.Light,
+            )
+            Text(
+                text = clock.date,
+                color = Color.White.copy(alpha = dim * 0.7f),
+                fontSize = 15.sp,
+            )
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                AnimatedContent(
+                    targetState = index,
+                    transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) },
+                    label = "aodLyric",
+                ) { i ->
+                    Text(
+                        text = lines.getOrNull(i)?.text ?: if (i < 0) "♪" else "",
+                        color = Color.White.copy(alpha = dim),
+                        fontSize = 28.sp,
+                        lineHeight = 34.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = lines.getOrNull(index + 1)?.text.orEmpty(),
+                    color = Color.White.copy(alpha = dim * 0.45f),
+                    fontSize = 18.sp,
+                    lineHeight = 24.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Text(title, color = Color.White.copy(alpha = dim * 0.8f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(artist, color = Color.White.copy(alpha = dim * 0.55f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(72.dp))
+        }
+    }
+}
+
+/** The clock as drawn; equal values do not invalidate the screen, so it recomposes once a minute, not once a poll. */
+private data class ClockText(val time: String, val date: String)
+
+private var clockMinute = -1L
+private var clockCache = ClockText("", "")
+
+/** Main thread only. Formats once per minute and hands back the same value in between. */
+private fun clockText(now: Long): ClockText {
+    val minute = now / 60_000L
+    if (minute != clockMinute) {
+        val at = Date(now)
+        val locale = Locale.getDefault()
+        clockCache = ClockText(
+            time = SimpleDateFormat("HH:mm", locale).format(at),
+            date = SimpleDateFormat("EEEE, d MMMM", locale).format(at),
+        )
+        clockMinute = minute
+    }
+    return clockCache
 }
 
 /** The last line whose time has come, or -1 before the first. */

@@ -135,6 +135,7 @@ fun LyricsSettingsScreen(navController: NavController) {
         val (onMediaCard, setOnMediaCard) = rememberPreference(com.ozyern.exhale.constants.LyricsOnMediaCardKey, defaultValue = true)
         val (liveSpace, setLiveSpace) = rememberPreference(com.ozyern.exhale.constants.EnableLockScreenLyricsKey, defaultValue = true)
         val (overlay, setOverlay) = rememberPreference(com.ozyern.exhale.constants.LockScreenLyricsOverlayKey, defaultValue = true)
+        val (aod, setAod) = rememberPreference(com.ozyern.exhale.constants.LockScreenLyricsAodKey, defaultValue = false)
         val lockContext = androidx.compose.ui.platform.LocalContext.current
         IosSettingsGroup(title = "Lyrics outside the app", items = listOf(
             IosSettingsItem(
@@ -168,6 +169,13 @@ fun LyricsSettingsScreen(navController: NavController) {
                         }
                     } else setOverlay(!overlay)
                 },
+            ),
+            IosSettingsItem(
+                icon = painterResource(R.drawable.lyrics),
+                title = { Text("Always-on lyrics (AOD style)") },
+                description = { Text("Keeps the lyrics screen on, black and dimmed, while music plays. Tap to leave. Uses battery; best on AMOLED") },
+                trailingContent = { Switch(checked = aod, onCheckedChange = setAod) },
+                onClick = { setAod(!aod) },
             ),
             IosSettingsItem(
                 icon = painterResource(R.drawable.lyrics),
