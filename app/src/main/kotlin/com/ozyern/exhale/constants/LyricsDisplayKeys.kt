@@ -13,3 +13,5 @@ val LockScreenLyricsAodKey = booleanPreferencesKey("lockScreenLyricsAod")
 
 /** Master switch: off keeps every song in its own script, whatever the per-language and per-song switches say. */
 val LyricsRomanizeEnabledKey = booleanPreferencesKey("lyricsRomanizeEnabled")
+
+// Built from the aod-style-lyrics branch.
