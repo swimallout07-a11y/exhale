@@ -1207,7 +1207,22 @@ interface DatabaseDao {
 
     @Transaction
     @Query("SELECT * FROM album WHERE id = :albumId")
-    fun albumWithSongs(albumId: String): Flow<AlbumWithSongs?>
+    fun albumWithSongsUnordered(albumId: String): Flow<AlbumWithSongs?>
+
+    @Query("SELECT * FROM song_album_map WHERE albumId = :albumId")
+    fun albumSongMaps(albumId: String): Flow<List<SongAlbumMap>>
+
+    /**
+     * The album with its songs in track order. Room fills the songs relation through a join that does not
+     * promise the order of the view it joins, so the stored position is applied here instead of trusted
+     * from the query. The sort is stable: songs that share a position keep the order Room gave them.
+     */
+    fun albumWithSongs(albumId: String): Flow<AlbumWithSongs?> =
+        kotlinx.coroutines.flow.combine(albumWithSongsUnordered(albumId), albumSongMaps(albumId)) { album, maps ->
+            if (album == null || album.songs.size < 2) return@combine album
+            val position = maps.associate { it.songId to it.index }
+            album.copy(songs = album.songs.sortedBy { position[it.id] ?: Int.MAX_VALUE })
+        }
 
     @Transaction
     @Query("SELECT * FROM album_artist_map WHERE albumId = :albumId")
