@@ -4366,8 +4366,12 @@ class MusicService :
         fun saveQueueToDisk() {
             val queue = currentQueue
             val title = queueTitle
-            val items = player.mediaItems.mapNotNull { it.metadata }
-            if (items.isEmpty()) return
+            // Only the player reads happen here; turning every queue item into its persisted form
+            // is O(queue size) and, with a few thousand local songs queued, was running on the main
+            // thread on every track change. That now happens on the worker.
+            // mediaItems is a live view of the player, so it is copied while still on the player thread.
+            val mediaItems = player.mediaItems.toList()
+            if (mediaItems.isEmpty()) return
             val mediaItemIndex = player.currentMediaItemIndex
             val position = player.currentPosition
             val playWhenReady = player.playWhenReady
@@ -4375,26 +4379,28 @@ class MusicService :
             val shuffleModeEnabled = player.shuffleModeEnabled
             val volume = playerVolume.value
             val playbackState = player.playbackState
-            val automixItems = automixItems.value.mapNotNull { it.metadata }
-            val snapshot = PersistedPlaybackSnapshot(
-                queue = queue.toPersistQueue(title, items, mediaItemIndex, position),
-                automix = PersistQueue(
-                    title = "automix",
-                    items = automixItems,
-                    mediaItemIndex = 0,
-                    position = 0,
-                ),
-                playerState = PersistPlayerState(
-                    playWhenReady = playWhenReady,
-                    repeatMode = repeatMode,
-                    shuffleModeEnabled = shuffleModeEnabled,
-                    volume = volume,
-                    currentPosition = position,
-                    currentMediaItemIndex = mediaItemIndex,
-                    playbackState = playbackState,
-                ),
-            )
+            val automixMediaItems = automixItems.value
             persistenceScope.launch {
+                val items = mediaItems.mapNotNull { it.metadata }
+                if (items.isEmpty()) return@launch
+                val snapshot = PersistedPlaybackSnapshot(
+                    queue = queue.toPersistQueue(title, items, mediaItemIndex, position),
+                    automix = PersistQueue(
+                        title = "automix",
+                        items = automixMediaItems.mapNotNull { it.metadata },
+                        mediaItemIndex = 0,
+                        position = 0,
+                    ),
+                    playerState = PersistPlayerState(
+                        playWhenReady = playWhenReady,
+                        repeatMode = repeatMode,
+                        shuffleModeEnabled = shuffleModeEnabled,
+                        volume = volume,
+                        currentPosition = position,
+                        currentMediaItemIndex = mediaItemIndex,
+                        playbackState = playbackState,
+                    ),
+                )
                 persistQueueToDisk(snapshot)
             }
         }

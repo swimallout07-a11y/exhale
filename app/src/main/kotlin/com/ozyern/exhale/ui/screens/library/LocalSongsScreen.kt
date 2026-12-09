@@ -63,6 +63,8 @@ import com.ozyern.exhale.ui.theme.AppleTokens
 import com.ozyern.exhale.ui.utils.bounceClick
 import com.ozyern.exhale.utils.listItemShape
 import com.ozyern.exhale.utils.rememberEnumPreference
+import com.ozyern.exhale.utils.TitleOrdering
+import com.ozyern.exhale.utils.TitleOrdering.sortedByTitle
 import com.ozyern.exhale.utils.rememberPreference
 
 /**
@@ -97,13 +99,15 @@ fun LocalSongsScreen(
     val (sortType, onSortTypeChange) = rememberEnumPreference(LocalSongSortTypeKey, SongSortType.NAME)
     val (sortDescending, onSortDescendingChange) = rememberPreference(LocalSongSortDescendingKey, false)
 
-    // The view model hands over name-ascending rows; every other order is derived here.
+    // The database's own name order only folds ASCII and leaves Japanese in code point order, so every
+    // order is derived here; title order comes from TitleOrdering, which is what the A-Z rail assumes.
     val sortedSongs = remember(songs, sortType, sortDescending) {
         val ordered = when (sortType) {
-            SongSortType.NAME -> songs
-            SongSortType.ARTIST -> songs.sortedBy { song ->
-                song.artists.firstOrNull()?.name?.lowercase().orEmpty()
-            }
+            SongSortType.NAME -> songs.sortedByTitle({ it.title })
+            SongSortType.ARTIST -> songs.sortedByTitle(
+                titleOf = { song -> song.artists.firstOrNull()?.name.orEmpty() },
+                thenOf = { it.title },
+            )
 
             SongSortType.CREATE_DATE -> songs.sortedBy { it.song.dateModified }
             SongSortType.PLAY_TIME -> songs.sortedBy { it.song.totalPlayTime }
@@ -120,9 +124,9 @@ fun LocalSongsScreen(
     val visibleSongs = if (audioPermission.granted) sortedSongs else emptyList()
     val sectionIndexMap = remember(sortedSongs, sortType) {
         when (sortType) {
-            SongSortType.NAME -> buildAlphabetSectionIndex(sortedSongs) { it.title }
+            SongSortType.NAME -> buildAlphabetSectionIndex(sortedSongs) { TitleOrdering.sectionTitle(it.title) }
             SongSortType.ARTIST -> buildAlphabetSectionIndex(sortedSongs) { song ->
-                song.artists.firstOrNull()?.name.orEmpty()
+                TitleOrdering.sectionTitle(song.artists.firstOrNull()?.name.orEmpty())
             }
 
             else -> null

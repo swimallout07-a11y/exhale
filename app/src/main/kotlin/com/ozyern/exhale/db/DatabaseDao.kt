@@ -1362,6 +1362,13 @@ interface DatabaseDao {
     @Query("SELECT * FROM song WHERE isLocal = 1 ORDER BY inLibrary")
     fun localSongsByCreateDateAsc(): Flow<List<Song>>
 
+    /** Every on-device song's place in its album, so the scanner can write only the positions that changed. */
+    @Query("SELECT * FROM song_album_map WHERE albumId LIKE 'local_album_%'")
+    suspend fun localSongAlbumMaps(): List<SongAlbumMap>
+
+    @Query("UPDATE song_album_map SET `index` = :index WHERE songId = :songId AND albumId = :albumId")
+    suspend fun setSongAlbumIndex(songId: String, albumId: String, index: Int)
+
     /** Ids only — the scanner preloads these once per scan instead of one getSongById per MediaStore row. */
     @Query("SELECT id FROM song WHERE isLocal = 1")
     suspend fun localSongIds(): List<String>
